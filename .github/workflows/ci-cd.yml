@@ -84,6 +84,8 @@ jobs:
   desplegar:
     name: 5. Desplegar en Render
     needs: publicar
+    if: vars.APP_URL != ''                                                    ← agregar
+    runs-on: ubuntu-latest
     runs-on: ubuntu-latest
     environment:
       name: produccion
