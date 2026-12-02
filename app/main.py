@@ -57,7 +57,7 @@ def listar(pendientes: bool = False) -> list[Tarea]:
     return tareas
 
 
-@app.post("/tareas", response_model=Tarea, status_code=201)
+@app.post("/tareas", response_model=Tarea, status_code=200)
 def crear(datos: TareaNueva) -> Tarea:
     global _siguiente_id
     tarea = Tarea(id=_siguiente_id, **datos.model_dump())
