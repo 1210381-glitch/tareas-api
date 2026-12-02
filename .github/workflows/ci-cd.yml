@@ -1,0 +1,102 @@
+name: CI/CD TareasAPI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # ---------- CI: se ejecuta en cada PR y en cada push ----------
+  calidad:
+    name: 1. Lint y formato
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
+
+  pruebas:
+    name: 2. Pruebas (Python ${{ matrix.python }})
+    needs: calidad
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: pytest --cov-report=xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cobertura-${{ matrix.python }}
+          path: coverage.xml
+
+  imagen:
+    name: 3. Build de imagen Docker
+    needs: pruebas
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --build-arg APP_VERSION=${GITHUB_SHA::7} -t tareas-api:ci .
+      - name: Prueba de humo del contenedor
+        run: |
+          docker run -d -p 8000:8000 --name app tareas-api:ci
+          sleep 4
+          curl --fail http://localhost:8000/health
+
+  # ---------- CD: solo cuando el código llega a main ----------
+  publicar:
+    name: 4. Publicar imagen en GHCR
+    needs: imagen
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build y push
+        run: |
+          IMG=ghcr.io/${GITHUB_REPOSITORY,,}
+          docker build --build-arg APP_VERSION=${GITHUB_SHA::7} \
+            -t $IMG:${GITHUB_SHA::7} -t $IMG:latest .
+          docker push --all-tags $IMG
+
+  desplegar:
+    name: 5. Desplegar en Render
+    needs: publicar
+    runs-on: ubuntu-latest
+    environment:
+      name: produccion
+      url: ${{ vars.APP_URL }}
+    steps:
+      - name: Disparar deploy hook
+        run: curl --fail -X POST "${{ secrets.RENDER_DEPLOY_HOOK }}"
+      - name: Verificar que la nueva versión responde
+        run: |
+          for i in $(seq 1 30); do
+            if curl -s "${{ vars.APP_URL }}/health" | grep -q "${GITHUB_SHA::7}"; then
+              echo "Versión ${GITHUB_SHA::7} en línea ✅"; exit 0
+            fi
+            echo "Esperando despliegue... ($i/30)"; sleep 10
+          done
+          echo "La nueva versión no respondió a tiempo ❌"; exit 1
