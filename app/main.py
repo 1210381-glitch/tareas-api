@@ -96,7 +96,7 @@ def inicio() -> str:
 <html lang="es"><head><meta charset="utf-8"><title>TareasAPI</title>
 <style>body{{font-family:system-ui;max-width:640px;margin:40px auto;padding:0 16px}}
 code{{background:#eee;padding:2px 6px;border-radius:4px}}</style></head>
-<body><h1>📚 TareasAPI</h1>
+<body><h1>📚 TareasAPI — [tu equipo]</h1>
 <p>Versión desplegada: <code>{VERSION}</code></p>
 <p>Documentación interactiva: <a href="/docs">/docs</a></p>
 </body></html>"""
